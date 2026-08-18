@@ -1,0 +1,22 @@
+storages:
+  - name: "storageA"
+    path: "/tmp/test_storage_a"
+  - name: "storageB"
+    path: "/tmp/test_storage_b"
+  - name: "storageC"
+    path: "/tmp/test_storage_c"
+
+file_types:
+  images:
+    - ".jpg"
+    - ".jpeg"
+    - ".png"
+  videos:
+    - ".mp4"
+
+hash_algorithm: "blake3"
+chunk_size: 1048576
+duplicate_separator: " | "
+output_csv: "/tmp/test_inventory.csv"
+skip_hidden: true
+follow_symlinks: false
