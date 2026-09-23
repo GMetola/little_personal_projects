@@ -4,4 +4,6 @@ dist/
 *.spec
 *.exe
 *.pkg
+*.pyc
+__pycache__/
 

@@ -1,5 +1,9 @@
+#!/usr/bin/env python3
+
+import csv
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -34,6 +38,7 @@ def analyze_directory(dir_path: str) -> dict:
             "num_archivos_hijos": 0,
             "tamano_total_bytes": 0,
             "tamano_total": "0 B",
+            "archivos_totales": 0,
             "subcarpetas": [],
         }
 
@@ -57,26 +62,46 @@ def analyze_directory(dir_path: str) -> dict:
         except (PermissionError, FileNotFoundError):
             pass
 
-    # 2. Análisis recursivo de subcarpetas
+    # 2. Cálculo totales de la carpeta actual
+    tamano_total = subprocess.run(["du", "-sb", str(path)], capture_output=True, text=True)
+    tamano_total_bytes = int(tamano_total.stdout.split()[0]) if tamano_total.returncode == 0 else 0
+    ficheros_totales = subprocess.run(["find", str(path), "-type", "f"], capture_output=True, text=True)
+    archivos_totales_count = len(ficheros_totales.stdout.splitlines()) if ficheros_totales.returncode == 0 else 0
+
+    # 3. Análisis recursivo de subcarpetas
     subcarpetas_info = []
     tamano_subcarpetas = 0
+    archivos_subcarpetas = len(archivos_directos)
 
     for dir_entry in carpetas_directas:
         sub_info = analyze_directory(dir_entry.path)
         subcarpetas_info.append(sub_info)
-        tamano_subcarpetas += sub_info.get("tamano_total_bytes", 0)
-
-    # Tamaño total = archivos de esta carpeta + contenido de todas las subcarpetas
-    tamano_total_bytes = tamano_archivos_directos + tamano_subcarpetas
+        tamano_subcarpetas += sub_info.get("tamano_total", 0)
+        archivos_subcarpetas += sub_info.get("num_archivos_hijos", 0)
 
     return {
         "nombre": path.name,
         "num_carpetas_hijas": len(carpetas_directas),
         "num_archivos_hijos": len(archivos_directos),
-        "tamano_total_bytes": tamano_total_bytes,
-        "tamano_total": format_size(tamano_total_bytes),
+        "num_archivos_subcarpetas": archivos_subcarpetas,
+        "tamano_total": tamano_total_bytes,
+        "archivos_totales": archivos_totales_count,
         "subcarpetas": subcarpetas_info,
     }
+
+def save_structure_to_csv(structure: dict, csv_path: str):
+    """Guarda nombre, archivos_totales y tamano_total de el primer nivel de subcarpetas de una estructura de directorio en un archivo CSV."""
+    with open(csv_path, mode='w', newline='', encoding='utf-8') as csv_file:
+        fieldnames = ['nombre', 'archivos_totales', 'tamano_total']
+        writer = csv.DictWriter(csv_file, fieldnames=fieldnames)
+
+        writer.writeheader()
+        for subfolder in structure.get('subcarpetas', []):
+            writer.writerow({
+                'nombre': subfolder['nombre'],
+                'archivos_totales': subfolder['archivos_totales'],
+                'tamano_total': subfolder['tamano_total']
+            })
 
 
 if __name__ == "__main__":
@@ -87,16 +112,17 @@ if __name__ == "__main__":
         sys.exit(1)
 
     ruta = sys.argv[1]
-    salida = sys.argv[2] if len(sys.argv) > 2 else ruta + "_estructura.json"
+    ruta_salida = os.path.join(sys.argv[2], os.path.basename(ruta)) if len(sys.argv) > 2 else ruta
 
     try:
         resultado = analyze_directory(ruta)
         json_output = json.dumps(resultado, indent=2, ensure_ascii=False)
+        save_structure_to_csv(resultado, ruta_salida + "_estructura.csv")
 
-        if salida:
-            with open(salida, "w", encoding="utf-8") as f:
+        if ruta_salida:
+            with open(ruta_salida + "_estructura.json", "w", encoding="utf-8") as f:
                 f.write(json_output)
-            print(f"Estructura guardada exitosamente en '{salida}'.")
+            print(f"Estructura guardada exitosamente en '{ruta_salida + "_estructura.json"}'.")
         else:
             print(json_output)
 
