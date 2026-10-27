@@ -48,6 +48,27 @@ def destino_libre(ruta: Path) -> Path:
     return candidata
 
 
+def debe_excluirse(ruta: str, patrones: list[str]) -> bool:
+    """Comprueba si una ruta debe excluirse según los patrones.
+
+    Los patrones pueden ser:
+    - "Nombre" o "Nombre/*" → excluye archivos en Nombre/
+    - "*.mp4" → excluye por extensión
+    - "Carpeta/Subcarpeta/*" → excluye por ruta relativa
+    """
+    for patron in patrones:
+        # Si el patrón es simple (sin wildcards), añade /* para que coincida con el directorio
+        if '*' not in patron and '?' not in patron:
+            # Intenta como directorio exacto primero
+            if ruta.startswith(patron + "/") or ruta.startswith(patron + "\\"):
+                return True
+        else:
+            # Usa fnmatch para patrones con comodines
+            if fnmatch.fnmatch(ruta, patron) or fnmatch.fnmatch(ruta.replace("\\", "/"), patron):
+                return True
+    return False
+
+
 def main():
     parser = argparse.ArgumentParser(description="Copia al maestro los archivos que solo existen en otro disco.")
     parser.add_argument("maestro", help="Índice del disco maestro (.json)")
@@ -76,7 +97,7 @@ def main():
     for a in origen["archivos"]:
         if not a.get("huella") or a["huella"] in en_maestro:
             continue
-        if PurePath(a["ruta"]).name.lower() in ignorados or any(fnmatch.fnmatch(a["ruta"], p) for p in args.excluir):
+        if PurePath(a["ruta"]).name.lower() in ignorados or debe_excluirse(a["ruta"], args.excluir):
             ignorados_n += 1
             continue
         faltan[a["huella"]].append(a)

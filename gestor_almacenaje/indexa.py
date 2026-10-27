@@ -14,6 +14,7 @@ archivos cuya ruta, tamaño y fecha no han cambiado, de modo que repetir es casi
 """
 
 import argparse
+import fnmatch
 import hashlib
 import json
 import os
@@ -27,6 +28,25 @@ BLOQUE = 64 * 1024
 VERSION_INDICE = 1
 # Archivos que Windows regenera solo; no merece la pena rescatarlos ni tenerlos en cuenta
 BASURA = {"thumbs.db", "desktop.ini"}
+# Carpetas de sistema/cache de Windows que no merece la pena indexar
+EXCLUIDAS_POR_DEFECTO = {
+    "AppData/*",          # caches, temps, package cache
+    "NTUSER.DAT*",              # archivos del registro
+    "ntuser.dat*",              # archivos del registro (minúsculas)
+    "System Volume Information/*",
+    "$Recycle.Bin/*",
+    "Saved Games/*",
+    "venv/*",
+    "envs_python/*",
+    "git/*",
+    "Datos de programa/*",
+    "tensorflow_datasets/*",
+    "wandb/*",
+    ".git/*",
+    ".venv/*",
+    "__pycache__/*",
+    "*RECYCLE*"
+}
 
 
 def huella_rapida(ruta: str, tamano: int) -> str:
@@ -52,8 +72,29 @@ def huella_completa(ruta: str, tamano: int) -> str:
     return "c:" + h.hexdigest()
 
 
-def recorre(raiz: Path, incluir_ocultos: bool) -> list[dict]:
-    """Devuelve la lista de archivos bajo raiz, sin seguir enlaces simbólicos."""
+def recorre(raiz: Path, incluir_ocultos: bool, excluir: set[str] | None = None) -> list[dict]:
+    """Devuelve la lista de archivos bajo raiz, sin seguir enlaces simbólicos.
+
+    Args:
+        raiz: Ruta raíz a recorrer
+        incluir_ocultos: Si incluir archivos/carpetas ocultos
+        excluir: Patrones de rutas a excluir (relativas a raiz), p. ej. "AppData/*", "*.tmp"
+    """
+    if excluir is None:
+        excluir = set()
+
+    def debe_excluirse(ruta_rel: str) -> bool:
+        for patron in excluir:
+            # Si el patrón es simple (sin wildcards), trata como prefijo de directorio
+            if '*' not in patron and '?' not in patron:
+                if ruta_rel.startswith(patron + "/") or ruta_rel.startswith(patron + "\\"):
+                    return True
+            else:
+                # Usa fnmatch para patrones con comodines
+                if fnmatch.fnmatch(ruta_rel, patron) or fnmatch.fnmatch(ruta_rel.replace("\\", "/"), patron):
+                    return True
+        return False
+
     archivos = []
     pendientes = [raiz]
     while pendientes:
@@ -66,6 +107,9 @@ def recorre(raiz: Path, incluir_ocultos: bool) -> list[dict]:
         for entrada in entradas:
             if not incluir_ocultos and entrada.name.startswith("."):
                 continue
+            ruta_rel = os.path.relpath(entrada.path, raiz)
+            if debe_excluirse(ruta_rel):
+                continue
             try:
                 if entrada.is_symlink():
                     continue
@@ -74,7 +118,7 @@ def recorre(raiz: Path, incluir_ocultos: bool) -> list[dict]:
                 elif entrada.is_file(follow_symlinks=False):
                     st = entrada.stat(follow_symlinks=False)
                     archivos.append({
-                        "ruta": os.path.relpath(entrada.path, raiz),
+                        "ruta": ruta_rel,
                         "tamano": st.st_size,
                         "mtime": int(st.st_mtime),
                     })
@@ -108,6 +152,10 @@ def main():
                         help="Carpeta donde guardar el índice (por defecto ~/indices)")
     parser.add_argument("--completo", action="store_true", help="Hash del archivo entero (lento en discos USB)")
     parser.add_argument("--ocultos", action="store_true", help="Incluir archivos y carpetas ocultos (.BackupManager, etc.)")
+    parser.add_argument("--excluir", action="append", default=[], metavar="PATRÓN",
+                        help="Patrón de ruta a excluir, p. ej. 'AppData/*' o '*.tmp' (se puede repetir; siempre se excluyen los patrones por defecto)")
+    parser.add_argument("--incluir-todos", action="store_true",
+                        help="No excluir las carpetas de sistema/cache por defecto (AppData, NTUSER.DAT, tensorflow_datasets, etc.)")
     parser.add_argument("-j", "--hilos", type=int, default=8, help="Hilos de lectura (usa 1-2 en discos mecánicos)")
     args = parser.parse_args()
 
@@ -119,13 +167,18 @@ def main():
     tipo_huella = "completo" if args.completo else "rapido"
     calcula = huella_completa if args.completo else huella_rapida
 
+    # Construir conjunto de exclusiones
+    excluir = set(args.excluir)
+    if not args.incluir_todos:
+        excluir |= EXCLUIDAS_POR_DEFECTO
+
     salida = Path(args.salida).expanduser()
     salida.mkdir(parents=True, exist_ok=True)
     ruta_indice = salida / f"{disco}__{raiz.name}.json"
 
     inicio = time.time()
     print(f"Recorriendo '{raiz}' ...")
-    archivos = recorre(raiz, args.ocultos)
+    archivos = recorre(raiz, args.ocultos, excluir)
     print(f"  {len(archivos)} archivos encontrados en {time.time() - inicio:.1f} s")
 
     cache = carga_cache(ruta_indice, tipo_huella)

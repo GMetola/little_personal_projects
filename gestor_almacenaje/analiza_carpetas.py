@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
+"""Analiza la estructura de un directorio recursivamente.
 
+Genera archivos JSON y CSV con información sobre archivos y carpetas,
+incluyendo conteos y tamaños totales.
+"""
+
+import argparse
 import csv
 import json
 import os
@@ -105,14 +111,13 @@ def save_structure_to_csv(structure: dict, csv_path: str):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 2:
-        print(
-            "Uso: python dir_walker.py <ruta_directorio> [archivo_salida.json]"
-        )
-        sys.exit(1)
+    parser = argparse.ArgumentParser(description="Analiza la estructura de un directorio generando archivos JSON y CSV.")
+    parser.add_argument("ruta", help="Carpeta a analizar")
+    parser.add_argument("-o", "--salida", help="Directorio o ruta de salida (por defecto, junto a la carpeta analizada)")
+    args = parser.parse_args()
 
-    ruta = sys.argv[1]
-    ruta_salida = os.path.join(sys.argv[2], os.path.basename(ruta)) if len(sys.argv) > 2 else ruta
+    ruta = args.ruta
+    ruta_salida = os.path.join(args.salida, os.path.basename(ruta)) if args.salida else ruta
 
     try:
         resultado = analyze_directory(ruta)
