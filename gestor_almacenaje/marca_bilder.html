@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Marca bilder</title>
+<style>
+  :root { --fondo: #111; --barra: #1c1c1c; --texto: #ddd; --tenue: #888; --marca: #e0559b; --fecha: #4ea3e0; --error: #e05555; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--fondo); color: var(--texto); font: 14px system-ui, sans-serif; }
+  body { display: flex; flex-direction: column; }
+  header, footer { background: var(--barra); padding: 8px 14px; display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+  header .fecha { font-size: 18px; font-weight: 600; min-width: 13ch; }
+  header .fecha.sin { color: var(--fecha); }
+  header .ruta { color: var(--tenue); overflow-wrap: anywhere; flex: 1; }
+  header .cuenta { color: var(--tenue); white-space: nowrap; }
+  main { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; position: relative; }
+  main.marcada { outline: 6px solid var(--marca); outline-offset: -6px; }
+  main img, main video { max-width: 100%; max-height: 100%; object-fit: contain; }
+  .aviso { color: var(--tenue); text-align: center; font-size: 16px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip { border: 1px solid #444; border-radius: 14px; padding: 3px 10px; color: var(--tenue); }
+  .chip b { color: var(--texto); }
+  .chip.on { background: var(--marca); border-color: var(--marca); color: #fff; }
+  .chip.on b { color: #fff; }
+  #fecha { display: none; gap: 8px; align-items: center; }
+  #fecha.visible { display: flex; }
+  #fecha input { background: #000; color: var(--texto); border: 1px solid var(--fecha); border-radius: 4px; padding: 4px 8px; font: inherit; width: 19ch; }
+  #fecha .guardada { color: var(--fecha); }
+  #error { color: var(--error); }
+  footer { color: var(--tenue); font-size: 12px; }
+  kbd { border: 1px solid #555; border-radius: 3px; padding: 0 4px; color: var(--texto); font: 12px ui-monospace, monospace; }
+</style>
+</head>
+<body>
+<header>
+  <span class="fecha" id="cab-fecha"></span>
+  <span class="ruta" id="cab-ruta"></span>
+  <span class="cuenta" id="cab-cuenta"></span>
+</header>
+<main id="visor"><div class="aviso">Cargando…</div></main>
+<footer>
+  <div class="chips" id="chips"></div>
+  <div id="fecha"><span>Fecha:</span><input id="fecha-input" placeholder="AAAA-MM-DD HH:MM"><span class="guardada" id="fecha-guardada"></span></div>
+  <span id="error"></span>
+  <span style="flex:1"></span>
+  <span><kbd>→</kbd>/<kbd>Intro</kbd> siguiente · <kbd>←</kbd> anterior · <kbd>Av Pág</kbd>/<kbd>Re Pág</kbd> carpeta · <kbd>F</kbd> fecha · <kbd>G</kbd> ir a fecha · <kbd>O</kbd> abrir fuera</span>
+</footer>
+<script>
+const NO_SE_VE = /\.(heic|heif|tif|tiff|wmv|avi|3gp|mts|m2ts|bmp)$/i;
+let fotos = [], marcas = {}, iniciales = {}, i = 0, guardaPos = null;
+const $ = id => document.getElementById(id);
+const url = d => "/f/" + d.split("/").map(encodeURIComponent).join("/");
+const carpeta = d => d.slice(0, d.lastIndexOf("/") + 1);
+
+async function post(ruta, datos) {
+  const r = await fetch(ruta, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(datos) });
+  return [r.ok, await r.json()];
+}
+
+function muestra() {
+  const x = fotos[i], m = marcas[x.d] || { personas: [], fecha: "" };
+  $("cab-fecha").textContent = x.f ? x.f.slice(0, 16) : "sin fecha";
+  $("cab-fecha").classList.toggle("sin", !x.f);
+  $("cab-ruta").textContent = x.d;
+  $("cab-cuenta").textContent = `${i + 1} / ${fotos.length} · ${Object.values(marcas).filter(m => m.personas.length).length} marcadas`;
+  $("error").textContent = "";
+  const visor = $("visor");
+  visor.classList.toggle("marcada", m.personas.length > 0);
+  visor.innerHTML = "";
+  const fallo = () => { visor.innerHTML = `<div class="aviso">El navegador no sabe enseñar este archivo.<br>Pulsa <kbd>O</kbd> para abrirlo con el visor del sistema.</div>`; };
+  if (NO_SE_VE.test(x.d)) fallo();
+  else if (x.v) {
+    const v = document.createElement("video");
+    v.src = url(x.d); v.controls = true; v.autoplay = true; v.muted = true; v.onerror = fallo;
+    visor.append(v);
+  } else {
+    const img = document.createElement("img");
+    img.src = url(x.d); img.onerror = fallo;
+    visor.append(img);
+  }
+  $("chips").innerHTML = Object.entries(iniciales).map(([k, p]) =>
+    `<span class="chip ${m.personas.includes(p) ? "on" : ""}"><b>${k.toUpperCase()}</b> ${p}</span>`).join("");
+  $("fecha").classList.toggle("visible", !x.f || !!m.fecha);
+  $("fecha-input").value = m.fecha ? m.fecha.slice(0, 16) : "";
+  $("fecha-guardada").textContent = m.fecha ? "guardada" : "";
+  // Precarga las siguientes fotos para que pasar sea instantáneo
+  for (const y of fotos.slice(i + 1, i + 4)) if (!y.v && !NO_SE_VE.test(y.d)) new Image().src = url(y.d);
+  clearTimeout(guardaPos);
+  guardaPos = setTimeout(() => post("/api/posicion", { destino: x.d }), 500);
+}
+
+function ve(n) { i = Math.max(0, Math.min(fotos.length - 1, n)); muestra(); }
+
+async function guarda(cambios) {
+  const x = fotos[i], m = { personas: [], fecha: "", ...(marcas[x.d] || {}), ...cambios };
+  const [ok, r] = await post("/api/marca", { destino: x.d, personas: m.personas, fecha: m.fecha });
+  if (!ok) { $("error").textContent = r.error; return false; }
+  m.fecha = r.fecha;
+  if (m.personas.length || m.fecha) marcas[x.d] = m; else delete marcas[x.d];
+  return true;
+}
+
+async function alterna(persona) {
+  const actuales = (marcas[fotos[i].d] || { personas: [] }).personas;
+  const personas = actuales.includes(persona) ? actuales.filter(p => p !== persona) : [...actuales, persona];
+  if (await guarda({ personas })) muestra();
+}
+
+function siguienteCarpeta(paso) {
+  const actual = carpeta(fotos[i].d);
+  let n = i;
+  if (paso > 0) { while (n < fotos.length - 1 && carpeta(fotos[n].d) === actual) n++; }
+  else {
+    while (n > 0 && carpeta(fotos[n - 1].d) === actual) n--;   // principio de esta carpeta
+    if (n === i && n > 0) { n--; const prev = carpeta(fotos[n].d); while (n > 0 && carpeta(fotos[n - 1].d) === prev) n--; }
+  }
+  ve(n);
+}
+
+function irAFecha() {
+  const t = prompt("Ir a la fecha (AAAA-MM-DD):");
+  if (!t) return;
+  const n = fotos.findIndex(x => x.f && x.f >= t.trim());
+  ve(n < 0 ? fotos.length - 1 : n);
+}
+
+$("fecha-input").addEventListener("keydown", async e => {
+  e.stopPropagation();
+  if (e.key === "Enter") {
+    if (await guarda({ fecha: e.target.value })) { e.target.blur(); ve(i + 1); }
+  } else if (e.key === "Escape") e.target.blur();
+});
+
+document.addEventListener("keydown", e => {
+  if (e.ctrlKey || e.altKey || e.metaKey) return;
+  const k = e.key.toLowerCase();
+  if (k === "arrowright" || k === "enter") ve(i + 1);
+  else if (k === "arrowleft") ve(i - 1);
+  else if (k === "pagedown") siguienteCarpeta(1);
+  else if (k === "pageup") siguienteCarpeta(-1);
+  else if (k === "home") ve(0);
+  else if (k === "end") ve(fotos.length - 1);
+  else if (k in iniciales) alterna(iniciales[k]);
+  else if (k === "f") { $("fecha").classList.add("visible"); $("fecha-input").focus(); }
+  else if (k === "g") irAFecha();
+  else if (k === "o") post("/api/abrir", { destino: fotos[i].d });
+  else return;
+  e.preventDefault();
+});
+
+fetch("/api/fotos").then(r => r.json()).then(d => {
+  ({ fotos, marcas, iniciales } = d);
+  ve(d.inicio);
+});
+</script>
+</body>
+</html>
