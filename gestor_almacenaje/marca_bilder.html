@@ -28,6 +28,8 @@
   #fecha input { background: #000; color: var(--texto); border: 1px solid var(--fecha); border-radius: 4px; padding: 4px 8px; font: inherit; width: 19ch; }
   #fecha .guardada { color: var(--fecha); }
   #error { color: var(--error); }
+  #confirma { display: none; background: var(--error); color: #fff; border-radius: 4px; padding: 4px 10px; font-weight: 600; }
+  #confirma.visible { display: inline-block; }
   footer { color: var(--tenue); font-size: 12px; }
   kbd { border: 1px solid #555; border-radius: 3px; padding: 0 4px; color: var(--texto); font: 12px ui-monospace, monospace; }
 </style>
@@ -42,13 +44,14 @@
 <footer>
   <div class="chips" id="chips"></div>
   <div id="fecha"><span>Fecha:</span><input id="fecha-input" placeholder="AAAA-MM-DD HH:MM"><span class="guardada" id="fecha-guardada"></span></div>
+  <span id="confirma"></span>
   <span id="error"></span>
   <span style="flex:1"></span>
-  <span><kbd>→</kbd>/<kbd>Intro</kbd> siguiente · <kbd>←</kbd> anterior · <kbd>Av Pág</kbd>/<kbd>Re Pág</kbd> carpeta · <kbd>F</kbd> fecha · <kbd>G</kbd> ir a fecha · <kbd>O</kbd> abrir fuera</span>
+  <span><kbd>→</kbd>/<kbd>Intro</kbd> siguiente · <kbd>←</kbd> anterior · <kbd>Av Pág</kbd>/<kbd>Re Pág</kbd> carpeta · <kbd>F</kbd> fecha · <kbd>G</kbd> ir a fecha · <kbd>O</kbd> abrir fuera · <kbd>Supr</kbd> descartar</span>
 </footer>
 <script>
 const NO_SE_VE = /\.(heic|heif|tif|tiff|wmv|avi|3gp|mts|m2ts|bmp)$/i;
-let fotos = [], marcas = {}, iniciales = {}, i = 0, guardaPos = null;
+let fotos = [], marcas = {}, iniciales = {}, i = 0, guardaPos = null, confirmando = false;
 const $ = id => document.getElementById(id);
 const url = d => "/f/" + d.split("/").map(encodeURIComponent).join("/");
 const carpeta = d => d.slice(0, d.lastIndexOf("/") + 1);
@@ -59,6 +62,12 @@ async function post(ruta, datos) {
 }
 
 function muestra() {
+  cancela();
+  if (!fotos.length) {
+    $("cab-fecha").textContent = ""; $("cab-ruta").textContent = ""; $("cab-cuenta").textContent = "0 / 0";
+    $("visor").className = ""; $("visor").innerHTML = `<div class="aviso">No quedan fotos.</div>`;
+    return;
+  }
   const x = fotos[i], m = marcas[x.d] || { personas: [], fecha: "" };
   $("cab-fecha").textContent = x.f ? x.f.slice(0, 16) : "sin fecha";
   $("cab-fecha").classList.toggle("sin", !x.f);
@@ -91,6 +100,26 @@ function muestra() {
 }
 
 function ve(n) { i = Math.max(0, Math.min(fotos.length - 1, n)); muestra(); }
+
+function cancela() { confirmando = false; $("confirma").classList.remove("visible"); }
+
+function pideDescartar() {
+  confirmando = true;
+  $("confirma").textContent = "¿Descartar esta foto de /mnt/fotos?  Intro = sí · cualquier otra tecla = no";
+  $("confirma").classList.add("visible");
+}
+
+async function descarta() {
+  const x = fotos[i];
+  cancela();
+  $("confirma").textContent = "Descartando…"; $("confirma").classList.add("visible");
+  const [ok, r] = await post("/api/descarta", { destino: x.d });
+  if (!ok) { cancela(); $("error").textContent = r.error; return; }
+  fotos.splice(i, 1);
+  delete marcas[x.d];
+  ve(i);
+  $("error").textContent = "";
+}
 
 async function guarda(cambios) {
   const x = fotos[i], m = { personas: [], fecha: "", ...(marcas[x.d] || {}), ...cambios };
@@ -135,7 +164,13 @@ $("fecha-input").addEventListener("keydown", async e => {
 document.addEventListener("keydown", e => {
   if (e.ctrlKey || e.altKey || e.metaKey) return;
   const k = e.key.toLowerCase();
-  if (k === "arrowright" || k === "enter") ve(i + 1);
+  if (confirmando) {
+    e.preventDefault();
+    if (k === "enter") descarta(); else cancela();
+    return;
+  }
+  if (k === "delete") pideDescartar();
+  else if (k === "arrowright" || k === "enter") ve(i + 1);
   else if (k === "arrowleft") ve(i - 1);
   else if (k === "pagedown") siguienteCarpeta(1);
   else if (k === "pageup") siguienteCarpeta(-1);

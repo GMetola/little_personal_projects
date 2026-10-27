@@ -343,7 +343,8 @@ Estructura guardada exitosamente en '/home/oraculo3060/Pictures_estructura.json'
   fotos se leen por SMB). Pregunta desde qué fecha empezar; `→`/Intro siguiente, `←` anterior, `Av Pág`/`Re Pág`
   carpeta siguiente/anterior, `S` Sara, `J` Julia Salvador, `R` Sandra, `E` Estíbaliz, `C` M. Cecilia (se pueden
   marcar varias), `F` escribir la fecha (las 144 sin fecha salen al final), `G` ir a una fecha, `O` abrir con el visor del
-  sistema. Guarda cada marca al momento en `~/indices/bilder_marcas.csv`. `--aplicar [--ejecutar]` mueve las marcadas:
+  sistema, `Supr` descartar la foto (pide confirmar con Intro; la saca de `/mnt/fotos` a
+  `/opt/fotos_trabajo/descartadas/nas/` comprobando el hash, y queda apuntada en `~/indices/descartadas_nas.csv`). Guarda cada marca al momento en `~/indices/bilder_marcas.csv`. `--aplicar [--ejecutar]` mueve las marcadas:
   copia al NVMe, añade las personas (y la fecha si la escribí), copia a `/mnt/bilder/AAAA/...`, comprueba con el hash
   completo y borra de `/mnt/fotos`; registro en `~/indices/bilder_movidas.csv`. Probado con un NAS de prueba; aún no
   lo he usado con las fotos de verdad.

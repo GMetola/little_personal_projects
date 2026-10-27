@@ -12,6 +12,8 @@ Repasar (http://localhost:8765):
     Av Pág / Re Pág   primera foto de la carpeta siguiente / anterior
     F   escribir la fecha (AAAA-MM-DD HH:MM, o solo AAAA-MM-DD); las fotos sin fecha salen al final
     G   ir a una fecha          O   abrir con el visor del sistema (lo que el navegador no sabe enseñar)
+    Supr   descartar la foto: pide confirmar (Intro = sí, cualquier otra tecla = no) y la saca de /mnt/fotos a
+           <--trabajo>/descartadas/nas/ (con el hash comprobado), apuntándolo en ~/indices/descartadas_nas.csv
 Cada marca se guarda al momento en ~/indices/bilder_marcas.csv: se puede cerrar y seguir otro día.
 
 Aplicar: cada foto marcada se copia al NVMe, se le añaden las personas (PersonInImage y Personas|X) y la fecha
@@ -27,6 +29,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import webbrowser
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -44,6 +47,7 @@ from indexa import huella_completa
 INICIALES = {"s": "Sara", "j": "Julia Salvador", "r": "Sandra", "e": "Estíbaliz", "c": "M. Cecilia"}
 PUERTO = 8765
 COLUMNAS_MARCAS = ["destino", "personas", "fecha"]
+COLUMNAS_DESCARTADAS = ["momento", "destino", "guardada_en", "huella"]
 COLUMNAS_MOVIDAS = ["momento", "antes", "despues", "personas", "fecha", "resultado", "huella"]
 RE_FECHA_USUARIO = re.compile(r"^(\d{4})-(\d\d)-(\d\d)(?:[ T](\d\d):(\d\d)(?::(\d\d))?)?$")
 MIME_EXTRA = {".3gp": "video/3gpp", ".mov": "video/quicktime", ".heic": "image/heic", ".webp": "image/webp"}
@@ -85,7 +89,7 @@ def pregunta_inicio(fotos: list[dict], estado: dict) -> int:
     pos = next((i for i, x in enumerate(fotos) if x["d"] == ultima), None)
     sin_fecha = next((i for i, x in enumerate(fotos) if x["f"] is None), len(fotos))
     print(f"{len(fotos)} fotos y vídeos en la biblioteca ({len(fotos) - sin_fecha} sin fecha, al final).")
-    if fotos:
+    if sin_fecha:
         print(f"Van del {fotos[0]['f'][:10]} al {fotos[sin_fecha - 1]['f'][:10]}.")
     por_defecto = f"donde lo dejaste ({fotos[pos]['f'] or 'sin fecha'})" if pos is not None else "el principio"
     while True:
@@ -101,10 +105,39 @@ def pregunta_inicio(fotos: list[dict], estado: dict) -> int:
         print("  No entiendo la fecha.")
 
 
+def descarta(origen: Path, nas: Path, destino: str, carpeta: Path) -> tuple[Path, str]:
+    """Saca el archivo (y su .xmp) de la biblioteca a carpeta/<destino>: copia, comprueba con el hash completo y
+    solo entonces borra del NAS. Devuelve (dónde ha quedado, huella)."""
+    base = carpeta / destino
+    nuevo, n = base, 2
+    while nuevo.exists():
+        nuevo = base.with_name(f"{base.stem} ({n}){base.suffix}")
+        n += 1
+    nuevo.parent.mkdir(parents=True, exist_ok=True)
+    tamano = origen.stat().st_size
+    if shutil.disk_usage(nuevo.parent).free < tamano + 2**30:
+        raise OSError(f"poco espacio en '{nuevo.parent}'")
+    copia_a_nas(origen, nuevo)
+    h = huella_completa(str(origen), tamano)
+    if huella_completa(str(nuevo), nuevo.stat().st_size) != h:
+        nuevo.unlink()
+        raise OSError("la copia no coincide con el original; no se ha borrado nada")
+    xmp = Path(str(origen) + ".xmp")
+    if xmp.exists():
+        copia_a_nas(xmp, Path(str(nuevo) + ".xmp"))
+        xmp.unlink()
+    origen.unlink()
+    quita_carpetas_vacias(origen.parent, nas)
+    return nuevo, h
+
+
 def sirve(args, indices: Path, nas: Path) -> None:
     ruta_marcas = indices / "bilder_marcas.csv"
     ruta_estado = indices / "bilder_marcas_estado.json"
+    ruta_descartadas = indices / "descartadas_nas.csv"
+    descartadas = lee_csv(ruta_descartadas)
     movidas = {r["antes"] for r in lee_csv(indices / "bilder_movidas.csv") if r["resultado"].startswith("ok")}
+    movidas |= {r["destino"] for r in descartadas}
     fotos = carga_fotos(indices, args.indice, args.takeout_json, movidas)
     if not fotos:
         sys.exit("No hay fotos: ¿se ha ejecutado exporta.py?")
@@ -184,6 +217,21 @@ def sirve(args, indices: Path, nas: Path) -> None:
                     marcas.pop(destino, None)
                 escribe_csv(ruta_marcas, COLUMNAS_MARCAS, list(marcas.values()))
                 return self.json({"fecha": fecha, "total": len(marcas)})
+            if self.path == "/api/descarta":
+                destino = datos["destino"]
+                origen = nas / destino
+                if not origen.resolve().is_relative_to(nas.resolve()) or not origen.is_file():
+                    return self.json({"error": "No encuentro el archivo"}, 404)
+                try:
+                    nuevo, h = descarta(origen, nas, destino, Path(args.trabajo) / "descartadas" / "nas")
+                except OSError as e:
+                    return self.json({"error": str(e)}, 500)
+                descartadas.append({"momento": datetime.now().isoformat(timespec="seconds"), "destino": destino,
+                                    "guardada_en": str(nuevo), "huella": h})
+                escribe_csv(ruta_descartadas, COLUMNAS_DESCARTADAS, descartadas)
+                if marcas.pop(destino, None):
+                    escribe_csv(ruta_marcas, COLUMNAS_MARCAS, list(marcas.values()))
+                return self.json({"guardada_en": str(nuevo), "marcadas": len(marcas)})
             if self.path == "/api/posicion":
                 ruta_estado.write_text(json.dumps({"ultima": datos["destino"]}, ensure_ascii=False))
                 return self.json({})
