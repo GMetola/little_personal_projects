@@ -78,12 +78,12 @@ function muestra() {
   visor.classList.toggle("marcada", m.personas.length > 0);
   visor.innerHTML = "";
   const fallo = () => { visor.innerHTML = `<div class="aviso">El navegador no sabe enseñar este archivo.<br>Pulsa <kbd>O</kbd> para abrirlo con el visor del sistema.</div>`; };
-  if (NO_SE_VE.test(x.d)) fallo();
-  else if (x.v) {
+  if (x.v) {  // los que el navegador no sabe reproducir llegan ya convertidos por el servidor
     const v = document.createElement("video");
     v.src = url(x.d); v.controls = true; v.autoplay = true; v.muted = true; v.onerror = fallo;
     visor.append(v);
-  } else {
+  } else if (NO_SE_VE.test(x.d)) fallo();
+  else {
     const img = document.createElement("img");
     img.src = url(x.d); img.onerror = fallo;
     visor.append(img);

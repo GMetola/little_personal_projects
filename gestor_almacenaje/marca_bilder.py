@@ -12,6 +12,7 @@ Repasar (http://localhost:8765):
     Av Pág / Re Pág   primera foto de la carpeta siguiente / anterior
     F   escribir la fecha (AAAA-MM-DD HH:MM, o solo AAAA-MM-DD); las fotos sin fecha salen al final
     G   ir a una fecha          O   abrir con el visor del sistema (lo que el navegador no sabe enseñar)
+    Los vídeos que el navegador no sabe reproducir (HEVC, 3gp, avi...) se le mandan convertidos con ffmpeg al vuelo.
     Supr   descartar la foto: pide confirmar (Intro = sí, cualquier otra tecla = no) y la saca de /mnt/fotos a
            <--trabajo>/descartadas/nas/ (con el hash comprobado), apuntándolo en ~/indices/descartadas_nas.csv
 Cada marca se guarda al momento en ~/indices/bilder_marcas.csv: se puede cerrar y seguir otro día.
@@ -23,6 +24,7 @@ escrita, se copia a <--bilder>/AAAA/<subcarpetas>, se comprueba con el hash comp
 """
 
 import argparse
+import functools
 import json
 import mimetypes
 import re
@@ -37,8 +39,8 @@ from pathlib import Path, PurePath
 from urllib.parse import unquote
 
 from diferencias import INDICES, escribe_csv, lee_csv
-from exif_lee import (ETIQUETAS, ZONA_POR_DEFECTO, a_datetime, busca_exiftool, carga_indice, ejecuta_exiftool,
-                      escribible, es_video, resume_exif)
+from exif_lee import (ETIQUETAS, EXT_VIDEO, ZONA_POR_DEFECTO, a_datetime, busca_exiftool, carga_indice,
+                      ejecuta_exiftool, escribible, es_video, resume_exif)
 from exif_unifica import asignaciones, comprueba, con_zona, escribe
 from exporta import (RE_AÑO, TRABAJO_POR_DEFECTO, argumentos_xmp, copia_a_nas, escribe_xmp, lee_log, libre,
                      rehaz_exif, ruta_nas)
@@ -51,6 +53,11 @@ COLUMNAS_DESCARTADAS = ["momento", "destino", "guardada_en", "huella"]
 COLUMNAS_MOVIDAS = ["momento", "antes", "despues", "personas", "fecha", "resultado", "huella"]
 RE_FECHA_USUARIO = re.compile(r"^(\d{4})-(\d\d)-(\d\d)(?:[ T](\d\d):(\d\d)(?::(\d\d))?)?$")
 MIME_EXTRA = {".3gp": "video/3gpp", ".mov": "video/quicktime", ".heic": "image/heic", ".webp": "image/webp"}
+# Lo que el navegador sabe reproducir; el resto (HEVC de los Pixel y iPhone, 3gp, avi...) se convierte al vuelo
+NAVEGADOR_CONTENEDOR = {".mp4", ".m4v", ".mov", ".webm"}
+NAVEGADOR_VIDEO = {"h264", "vp8", "vp9", "av1"}
+NAVEGADOR_AUDIO = {"aac", "mp3", "opus", "vorbis", "flac"}
+FFMPEG, FFPROBE = shutil.which("ffmpeg"), shutil.which("ffprobe")
 
 
 def fecha_usuario(texto: str) -> str | None:
@@ -103,6 +110,22 @@ def pregunta_inicio(fotos: list[dict], estado: dict) -> int:
             desde = desde[:10]
             return next((i for i, x in enumerate(fotos) if x["f"] and x["f"] >= desde), sin_fecha)
         print("  No entiendo la fecha.")
+
+
+@functools.cache
+def necesita_conversion(ruta: Path) -> bool:
+    """Si el navegador no sabría reproducir el vídeo tal cual."""
+    if ruta.suffix.lower() not in NAVEGADOR_CONTENEDOR:
+        return True
+    r = subprocess.run([FFPROBE, "-v", "error", "-show_entries", "stream=codec_type,codec_name:stream_disposition=attached_pic",
+                        "-of", "json", str(ruta)], capture_output=True, text=True)
+    try:
+        flujos = json.loads(r.stdout)["streams"]
+    except (json.JSONDecodeError, KeyError):
+        return False
+    return any(f.get("codec_type") == "video" and not f.get("disposition", {}).get("attached_pic")
+               and f.get("codec_name") not in NAVEGADOR_VIDEO
+               or f.get("codec_type") == "audio" and f.get("codec_name") not in NAVEGADOR_AUDIO for f in flujos)
 
 
 def descarta(origen: Path, nas: Path, destino: str, carpeta: Path) -> tuple[Path, str]:
@@ -175,6 +198,8 @@ def sirve(args, indices: Path, nas: Path) -> None:
             """Sirve el archivo, por trozos si el navegador lo pide (los vídeos, para poder avanzar)."""
             if not ruta.resolve().is_relative_to(nas.resolve()) or not ruta.is_file():
                 return self.responde(404, b"{}")
+            if FFMPEG and FFPROBE and ruta.suffix.lower() in EXT_VIDEO and necesita_conversion(ruta):
+                return self.convierte(ruta)
             tamano = ruta.stat().st_size
             tipo = MIME_EXTRA.get(ruta.suffix.lower()) or mimetypes.guess_type(ruta.name)[0] or "application/octet-stream"
             desde, hasta = 0, tamano - 1
@@ -201,6 +226,28 @@ def sirve(args, indices: Path, nas: Path) -> None:
                         falta -= len(trozo)
             except (BrokenPipeError, ConnectionResetError):
                 pass  # el navegador ha pasado a otra foto
+
+        def convierte(self, ruta: Path) -> None:
+            """Lo pasa a H.264 (como mucho 1280 px) a la vez que se manda: se ve enseguida, pero no se puede avanzar
+            más allá de lo ya convertido. Para verlo en calidad original, O."""
+            proceso = subprocess.Popen(
+                [FFMPEG, "-v", "error", "-i", str(ruta), "-map", "0:v:0", "-map", "0:a:0?",
+                 "-vf", "scale='min(1280,iw)':'min(1280,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
+                 "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
+                 "-c:a", "aac", "-b:a", "128k", "-ac", "2",
+                 "-movflags", "frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", "pipe:1"],
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            try:
+                self.send_response(200)
+                self.send_header("Content-Type", "video/mp4")
+                self.end_headers()
+                while trozo := proceso.stdout.read1(1 << 16):
+                    self.wfile.write(trozo)
+            except (BrokenPipeError, ConnectionResetError):
+                pass  # el navegador ha pasado a otra foto
+            finally:
+                proceso.kill()
+                proceso.wait()
 
         def do_POST(self):
             datos = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
