@@ -8,7 +8,8 @@ Reglas:
 - Los regalos forman una sola cadena cerrada (A -> B -> C -> ... -> A) que empieza por INICIO.
 
 Lee amigo_invisible_<año>.csv y los resultado_amigo_invisible_<año>.csv anteriores,
-y guarda resultado_amigo_invisible_<año>.csv.
+y guarda resultado_amigo_invisible_<año>.csv, con dos columnas: nombre,regala_a
+(una fila por persona, en el orden de la cadena).
 
 Uso:
     python amigo_invisible.py               # año actual
@@ -27,7 +28,7 @@ BASE_PATH = Path(__file__).resolve().parent
 INICIO = None       # quien empieza la cadena
 ORGANIZADOR = "Gabriel"   # a quien regala se enseña aparte, al final
 TIMEOUT = 10             # segundos buscando antes de olvidar el año más antiguo
-COLUMNAS = ["nombre", "email", "familia", "Exclusiones", "Regala a", "dificultad"]
+COLUMNAS = ["nombre", "regala_a"]  # formato de resultado_amigo_invisible_<año>.csv
 
 
 class Agotado(Exception):
@@ -36,7 +37,7 @@ class Agotado(Exception):
 
 def leer_csv(ruta):
     with open(ruta, newline="", encoding="utf-8-sig") as f:
-        return list(csv.DictReader(f, delimiter=";"))
+        return list(csv.DictReader(f))
 
 
 def leer_participantes(año):
@@ -66,7 +67,7 @@ def regalos_anteriores(año):
     for ruta in BASE_PATH.glob("resultado_amigo_invisible_*.csv"):
         sufijo = ruta.stem.rsplit("_", 1)[-1]
         if sufijo.isdigit() and int(sufijo) < año:
-            regalos = {f["nombre"].strip(): f["Regala a"].strip() for f in leer_csv(ruta)}
+            regalos = {f["nombre"].strip(): f["regala_a"].strip() for f in leer_csv(ruta)}
             anteriores.append((int(sufijo), regalos))
     return sorted(anteriores, reverse=True)
 
@@ -203,7 +204,6 @@ def main():
     print(f"Done! :-) Una sola cadena con los {len(cadena)} participantes.")
 
     regala_a = dict(zip(cadena, cadena[1:] + cadena[:1]))
-    por_nombre = {f["nombre"]: f for f in filas}
 
     if ORGANIZADOR in regala_a:
         secreto = next(q for q, a in regala_a.items() if a == ORGANIZADOR)
@@ -218,13 +218,10 @@ def main():
 
     print("Guardando el resultado para evitar repetirlo el año que viene.")
     with open(salida, "w", newline="", encoding="utf-8") as f:
-        escritor = csv.writer(f, delimiter=";")
+        escritor = csv.writer(f)
         escritor.writerow(COLUMNAS)
         for quien in cadena:  # en el orden de la cadena
-            fila = por_nombre[quien]
-            exclusiones = fila["Exclusiones"] + [a for q, a, _ in evitados if q == quien]
-            dificultad = len(fila["Exclusiones"])  # cuántos son en su familia
-            escritor.writerow([quien, fila.get("email", ""), fila["familia"], str(exclusiones), regala_a[quien], dificultad])
+            escritor.writerow([quien, regala_a[quien]])
     print(f"Guardado en {salida.name}. Bye")
 
 

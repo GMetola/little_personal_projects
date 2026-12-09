@@ -1,18 +1,18 @@
-;nombre;email;Exclusiones;Regala a;dificultad
-0;Pablo;;['Rebeca', 'Daniel', 'Teresa', 'Pablo', 'Paloma', 'Miguel', 'Pedro', 'Ester', 'Andres', 'Clara'];Rodrigo;10
-1;Andres;;['Rebeca', 'Daniel', 'Teresa', 'Pablo', 'Paloma', 'Miguel', 'Pedro', 'Ester', 'Andres', 'Alejandro', 'JuanM'];Damian;10
-2;Daniel;;['Rebeca', 'Daniel', 'Teresa', 'Pablo', 'Paloma', 'Miguel', 'Pedro', 'Ester', 'Andres', 'Santi', 'CarlosM'];Javier;10
-3;Teresa;;['Rebeca', 'Daniel', 'Teresa', 'Pablo', 'Paloma', 'Miguel', 'Pedro', 'Ester', 'Andres', 'Gabriel', 'Javier'];Bea;10
-4;Ester;;['Rebeca', 'Daniel', 'Teresa', 'Pablo', 'Paloma', 'Miguel', 'Pedro', 'Ester', 'Andres', 'Fernando', 'Rodrigo'];Esteban;10
-5;Bea;;['Fernando', 'Raquel', 'Laura', 'JuanP', 'Bea', 'Alejandro', 'Priscila', 'Lorena'];JorgeG;6
-6;Alejandro;;['Fernando', 'Raquel', 'Laura', 'JuanP', 'Bea', 'Alejandro', 'Paloma', 'Esteban'];Ester;6
-7;JuanM;;['JuanM', 'Clara', 'Gabriel', 'SaraB', 'Santi', 'CarlosM', 'Miguel'];Priscila;5
-8;Santi;;['JuanM', 'Clara', 'Gabriel', 'SaraB', 'Santi', 'Rebeca', 'JorgeG'];Teresa;5
-9;Gabriel;;['JuanM', 'Clara', 'Gabriel', 'SaraB', 'Santi', 'Raquel', 'Bea'];Daniel;5
-10;Clara;;['JuanM', 'Clara', 'Gabriel', 'SaraB', 'Santi', 'JorgeG', 'Teresa'];Alejandro;5
-11;Rodrigo;;['Rodrigo', 'JorgeG', 'Esteban', 'Damian', 'Andres', 'Edu'];JuanM;4
-12;Damian;;['Rodrigo', 'JorgeG', 'Esteban', 'Damian', 'Teresa', 'Daniel'];Clara;4
-13;JorgeG;;['Rodrigo', 'JorgeG', 'Esteban', 'Damian', 'Ester', 'Gabriel'];Pablo;4
-14;Esteban;;['Rodrigo', 'JorgeG', 'Esteban', 'Damian', 'Laura', 'Clara'];Gabriel;4
-15;Javier;-;['Edu', 'Lorena', 'Carlos', 'Javier', 'JuanM', 'Ester'];Santi;4
-16;Priscila;;['Priscila', 'Pablo', 'Pedro'];Andres;1
+nombre,regala_a
+Pablo,Rodrigo
+Andres,Damian
+Daniel,Javier
+Teresa,Bea
+Ester,Esteban
+Bea,JorgeG
+Alejandro,Ester
+JuanM,Priscila
+Santi,Teresa
+Gabriel,Daniel
+Clara,Alejandro
+Rodrigo,JuanM
+Damian,Clara
+JorgeG,Pablo
+Esteban,Gabriel
+Javier,Santi
+Priscila,Andres
